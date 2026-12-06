@@ -7,6 +7,8 @@
       "reconfigure_successful": "Neukonfiguration war erfolgreich"
     },
     "error": {
+      "profile_unavailable": "Es konnte nicht geprüft werden, zu welchem Garmin-Konto diese Zugangsdaten gehören. Bitte versuche es erneut.",
+      "cannot_connect": "Verbindung zu Garmin Connect fehlgeschlagen. Überprüfe dein Netzwerk und versuche es erneut.",
       "invalid_auth": "Ungültige Zugangsdaten",
       "invalid_mfa": "Ungültiger Bestätigungscode",
       "rate_limit": "Zu viele Anmeldeversuche — Garmin drosselt die Zugriffe. Bitte versuche es in ein paar Minuten erneut.",
@@ -52,6 +54,7 @@
         "title": "Integration neu konfigurieren"
       },
       "user": {
+        "title": "Garmin Connect",
         "data": {
           "password": "Passwort",
           "username": "E-Mail",
@@ -70,12 +73,10 @@
     "step": {
       "init": {
         "data": {
-          "scan_interval": "Aktualisierungsintervall (Sekunden)",
-          "is_cn": "Garmin Connect China verwenden (cn.garmin.com)"
+          "scan_interval": "Aktualisierungsintervall (Sekunden)"
         },
         "data_description": {
-          "scan_interval": "Wie oft Daten von Garmin Connect abgerufen werden (60–3600 Sekunden)",
-          "is_cn": "Aktivieren für Konten, die auf der chinesischen Garmin-Connect-Plattform registriert sind"
+          "scan_interval": "Wie oft Daten von Garmin Connect abgerufen werden (60–3600 Sekunden)"
         },
         "description": "Konfiguriere die Einstellungen deiner Garmin-Connect-Integration.",
         "title": "Garmin-Connect-Optionen"
@@ -97,6 +98,11 @@
       "avg_altitude": { "name": "Durchschnittliche Höhe" },
       "avg_sleep_respiration": { "name": "Durchschnittliche Atemfrequenz im Schlaf" },
       "skin_temp_change": { "name": "Hauttemperaturänderung" },
+      "avg_sleep_stress": { "name": "Durchschnittlicher Stress im Schlaf" },
+      "sleep_awakenings": { "name": "Aufwachphasen im Schlaf" },
+      "sleep_restless_moments": { "name": "Unruhige Momente im Schlaf" },
+      "avg_sleep_heart_rate": { "name": "Durchschnittliche Herzfrequenz im Schlaf" },
+      "sleep_body_battery_change": { "name": "Body Battery Veränderung im Schlaf" },
       "avg_solar_intensity": { "name": "Durchschnittliche Solarintensität" },
       "avg_spo2": { "name": "Durchschnittliche SpO2" },
       "avg_stress_level": { "name": "Durchschnittliches Stresslevel" },
@@ -126,6 +132,8 @@
       "devices": { "name": "Geräte" },
       "endurance_score": { "name": "Endurance Score" },
       "fitness_age": { "name": "Fitnessalter" },
+      "vigorous_days_avg": { "name": "Intensive Tage pro Woche" },
+      "vigorous_minutes_avg": { "name": "Intensive Minuten pro Woche" },
       "floors_ascended": { "name": "Etagen aufwärts" },
       "floors_ascended_distance": { "name": "Aufstiegshöhe" },
       "floors_ascended_goal": { "name": "Ziel Etagen aufwärts" },
@@ -142,7 +150,10 @@
       "hrv_baseline": { "name": "HRV-Basiswert" },
       "hrv_last_night_5min_high": { "name": "HRV letzte Nacht 5-Min-Höchstwert" },
       "hrv_last_night_avg": { "name": "HRV letzte Nacht Durchschnitt" },
-      "hrv_status": { "name": "HRV-Status" },
+      "hrv_status": {
+        "name": "HRV-Status",
+        "state": { "balanced": "Ausgeglichen", "unbalanced": "Unausgeglichen", "low": "Niedrig", "poor": "Schlecht" }
+      },
       "hrv_weekly_avg": { "name": "HRV Wochendurchschnitt" },
       "hydration": { "name": "Flüssigkeitszufuhr" },
       "hydration_activity_intake": { "name": "Flüssigkeitszufuhr bei Aktivität" },
@@ -153,6 +164,7 @@
       "lactate_threshold_hr": { "name": "Laktatschwellen-Herzfrequenz" },
       "lactate_threshold_speed": { "name": "Laktatschwellen-Geschwindigkeit" },
       "last_7_days_avg_resting_heart_rate": { "name": "Ruhepuls 7-Tage-Durchschnitt" },
+      "dogs": { "name": "Hunde" },
       "last_activities": { "name": "Letzte Aktivitäten" },
       "last_activity": { "name": "Letzte Aktivität" },
       "last_activity_route": { "name": "Route der letzten Aktivität" },
@@ -174,7 +186,10 @@
       "medium_stress_duration": { "name": "Dauer mittlerer Stress" },
       "medium_stress_percentage": { "name": "Anteil mittlerer Stress" },
       "menstrual_cycle_day": { "name": "Zyklustag" },
-      "menstrual_cycle_phase": { "name": "Zyklusphase" },
+      "menstrual_cycle_phase": {
+        "name": "Zyklusphase",
+        "state": { "menstruation": "Menstruation", "follicular": "Follikelphase", "ovulation": "Eisprung", "luteal": "Lutealphase" }
+      },
       "menstrual_cycle_start": { "name": "Zyklusbeginn" },
       "menstrual_cycle_type": { "name": "Zyklustyp" },
       "menstrual_days_until_next_phase": { "name": "Tage bis zur nächsten Zyklusphase" },
@@ -210,6 +225,7 @@
       "rest_stress_duration": { "name": "Dauer Ruhestress" },
       "rest_stress_percentage": { "name": "Anteil Ruhestress" },
       "resting_heart_rate": { "name": "Ruhepuls" },
+      "latest_heart_rate": { "name": "Letzte Herzfrequenz" },
       "sedentary_time": { "name": "Inaktive Zeit" },
       "sleep_need": { "name": "Schlafbedarf" },
       "bedtime": { "name": "Schlafenszeit" },
@@ -222,7 +238,10 @@
       "solar_intensity": { "name": "Solarintensität" },
       "solar_time_gained": { "name": "Durch Solar gewonnene Zeit" },
       "stress_percentage": { "name": "Stressanteil" },
-      "stress_qualifier": { "name": "Stressbewertung" },
+      "stress_qualifier": {
+        "name": "Stressbewertung",
+        "state": { "calm": "Ruhig", "balanced": "Ausgeglichen", "stressful": "Stressig", "very_stressful": "Sehr stressig" }
+      },
       "today_scheduled_workout": { "name": "Heutiges geplantes Training" },
       "total_calories": { "name": "Kalorien" },
       "total_distance": { "name": "Distanz" },
@@ -232,16 +251,27 @@
       "total_stress_duration": { "name": "Stressdauer" },
       "recovery_time": { "name": "Erholungszeit" },
       "training_plan_goal_event": { "name": "Zielwettkampf des Trainingsplans" },
+      "upcoming_events": { "name": "Anstehende Events" },
       "training_readiness": { "name": "Trainingsbereitschaft" },
-      "training_status": { "name": "Trainingsstatus" },
+      "training_status": {
+        "name": "Trainingsstatus",
+        "state": { "peaking": "Leistungshoch", "productive": "Produktiv", "maintaining": "Erhaltend", "recovery": "Erholung", "unproductive": "Unproduktiv", "detraining": "Leistungsverlust", "overreaching": "Überlastung", "strained": "Belastet", "paused": "Pausiert", "no_status": "Kein Status" }
+      },
       "uncategorized_stress_duration": { "name": "Dauer nicht kategorisierter Stress" },
       "uncategorized_stress_percentage": { "name": "Anteil nicht kategorisierter Stress" },
       "unmeasurable_sleep": { "name": "Nicht messbarer Schlaf" },
       "user_level": { "name": "Benutzerlevel" },
+      "lifetime_steps": { "name": "Schritte gesamt" },
+      "lifetime_distance": { "name": "Distanz gesamt" },
+      "lifetime_calories": { "name": "Kalorien gesamt" },
+      "lifetime_active_days": { "name": "Aktive Tage gesamt" },
       "user_points": { "name": "Benutzerpunkte" },
       "vigorous_intensity": { "name": "Intensitätsminuten (intensiv)" },
       "visceral_fat": { "name": "Viszeralfett" },
       "vo2_max": { "name": "VO2max" },
+      "vo2_max_cycling": { "name": "VO2max Radfahren" },
+      "heat_acclimation": { "name": "Hitzeakklimatisierung" },
+      "altitude_acclimation": { "name": "Höhenakklimatisierung" },
       "weekly_distance_avg": { "name": "Distanz Wochendurchschnitt" },
       "weekly_step_avg": { "name": "Schritte Wochendurchschnitt" },
       "weight": { "name": "Gewicht" },
@@ -251,7 +281,19 @@
       "wellness_end_time": { "name": "Wellness Endzeit" },
       "wellness_start_time": { "name": "Wellness Startzeit" },
       "yesterday_distance": { "name": "Distanz gestern" },
-      "yesterday_steps": { "name": "Schritte gestern" }
+      "yesterday_steps": { "name": "Schritte gestern" },
+      "yesterday_active_calories": { "name": "Aktive Kalorien gestern" },
+      "yesterday_avg_stress_level": { "name": "Durchschnittliches Stresslevel gestern" },
+      "yesterday_max_stress_level": { "name": "Maximales Stresslevel gestern" },
+      "yesterday_stress_duration": { "name": "Stressdauer gestern" },
+      "yesterday_high_stress_duration": { "name": "Dauer hoher Stress gestern" },
+      "yesterday_rest_stress_duration": { "name": "Dauer Ruhestress gestern" },
+      "yesterday_body_battery_highest": { "name": "Body Battery Höchstwert gestern" },
+      "yesterday_body_battery_lowest": { "name": "Body Battery Tiefstwert gestern" },
+      "yesterday_body_battery_charged": { "name": "Body Battery geladen gestern" },
+      "yesterday_body_battery_drained": { "name": "Body Battery verbraucht gestern" },
+      "yesterday_resting_heart_rate": { "name": "Ruhepuls gestern" },
+      "yesterday_intensity_minutes": { "name": "Intensitätsminuten gestern" }
     }
   },
   "services": {
@@ -269,6 +311,7 @@
       "name": "Flüssigkeitszufuhr hinzufügen",
       "description": "Erfasst eine Flüssigkeitsaufnahme in Garmin Connect.",
       "fields": {
+        "entity_id": { "name": "Garmin-Connect-Entität", "description": "Optionale Garmin-Connect-Entität, deren Konto den Eintrag erhalten soll." },
         "value_in_ml": { "name": "Menge (ml)", "description": "Flüssigkeitsmenge in Millilitern. Negative Werte werden von der heutigen Aufnahme abgezogen." },
         "timestamp": { "name": "Zeitstempel", "description": "Zeitpunkt der Messung (ISO 8601, Standard ist jetzt)." }
       }
@@ -284,6 +327,49 @@
         "fat": { "name": "Fett (g)", "description": "Fett in Gramm." },
         "name": { "name": "Bezeichnung", "description": "Name für den Eintrag (Standard ist \"Quick Add\")." },
         "timestamp": { "name": "Zeitstempel", "description": "Zeitpunkt der Erfassung (ISO 8601). Standard ist jetzt." }
+      }
+    },
+    "create_workout": {
+      "name": "Training erstellen",
+      "description": "Ein Training in der Garmin Connect-Bibliothek erstellen und optional an einem Datum einplanen. Gibt workout_id (und schedule_id) zurück.",
+      "fields": {
+        "entity_id": { "name": "Garmin Connect-Entität", "description": "Optionale Garmin Connect-Entität, deren Konto das Training gehört." },
+        "workout": { "name": "Training", "description": "Garmin-Trainings-JSON (workoutName, sportType, workoutSegments) als Objekt oder JSON-String." },
+        "date": { "name": "Datum", "description": "Optionales Datum, an dem das Training in den Trainingskalender eingetragen wird." }
+      }
+    },
+    "update_workout": {
+      "name": "Training aktualisieren",
+      "description": "Ein bestehendes Training ersetzen. ID und Kalendereinträge bleiben erhalten.",
+      "fields": {
+        "entity_id": { "name": "Garmin Connect-Entität", "description": "Optionale Garmin Connect-Entität, deren Konto das Training gehört." },
+        "workout_id": { "name": "Trainings-ID", "description": "Garmin-Trainings-ID." },
+        "workout": { "name": "Training", "description": "Vollständiges Garmin-Trainings-JSON als Objekt oder JSON-String." }
+      }
+    },
+    "delete_workout": {
+      "name": "Training löschen",
+      "description": "Ein Training aus der Garmin Connect-Bibliothek löschen, einschliesslich seiner Kalendereinträge.",
+      "fields": {
+        "entity_id": { "name": "Garmin Connect-Entität", "description": "Optionale Garmin Connect-Entität, deren Konto das Training gehört." },
+        "workout_id": { "name": "Trainings-ID", "description": "Garmin-Trainings-ID." }
+      }
+    },
+    "schedule_workout": {
+      "name": "Training einplanen",
+      "description": "Ein Bibliothekstraining in den Garmin-Trainingskalender eintragen. Gibt schedule_id zurück.",
+      "fields": {
+        "entity_id": { "name": "Garmin Connect-Entität", "description": "Optionale Garmin Connect-Entität, deren Konto das Training gehört." },
+        "workout_id": { "name": "Trainings-ID", "description": "Garmin-Trainings-ID." },
+        "date": { "name": "Datum", "description": "Kalenderdatum für das Training." }
+      }
+    },
+    "unschedule_workout": {
+      "name": "Training ausplanen",
+      "description": "Ein Training aus dem Garmin-Trainingskalender entfernen, ohne es zu löschen.",
+      "fields": {
+        "entity_id": { "name": "Garmin Connect-Entität", "description": "Optionale Garmin Connect-Entität, deren Konto das Training gehört." },
+        "schedule_id": { "name": "Kalendereintrags-ID", "description": "ID des Kalendereintrags (schedule_id aus schedule_workout oder die id eines geplanten Trainings)." }
       }
     },
     "add_body_composition": {
@@ -310,6 +396,7 @@
       "name": "Blutdruck hinzufügen",
       "description": "Fügt eine Blutdruckmessung in Garmin Connect hinzu.",
       "fields": {
+        "entity_id": { "name": "Garmin-Connect-Entität", "description": "Optionale Garmin-Connect-Entität, deren Konto den Eintrag erhalten soll." },
         "systolic": { "name": "Systolisch", "description": "Systolischer Blutdruckwert." },
         "diastolic": { "name": "Diastolisch", "description": "Diastolischer Blutdruckwert." },
         "pulse": { "name": "Puls", "description": "Pulsfrequenz." },
@@ -321,6 +408,7 @@
       "name": "Aktivität erstellen",
       "description": "Erstellt eine manuelle Aktivität in Garmin Connect.",
       "fields": {
+        "entity_id": { "name": "Garmin-Connect-Entität", "description": "Optionale Garmin-Connect-Entität, deren Konto den Eintrag erhalten soll." },
         "activity_name": { "name": "Name der Aktivität", "description": "Name der Aktivität." },
         "activity_type": { "name": "Aktivitätstyp", "description": "Art der Aktivität (z. B. Laufen, Radfahren)." },
         "start_datetime": { "name": "Startdatum und -zeit", "description": "Beginn der Aktivität (ISO-Format)." },
@@ -336,14 +424,16 @@
         "entity_id": { "name": "Garmin-Connect-Entität", "description": "Optionale Garmin-Connect-Entität, deren Konto die Aktivität besitzt." },
         "activity_id": { "name": "Aktivitäts-ID", "description": "Garmin-Aktivitäts-ID (siehe Attribute des Sensors last_activity)." },
         "file_format": { "name": "Dateiformat", "description": "fit (aus dem Original-ZIP extrahiert), original (rohes ZIP), tcx, gpx, kml oder csv." },
-        "file_path": { "name": "Dateipfad", "description": "Zieldatei oder -verzeichnis. Eigene Pfade müssen in allowlist_external_dirs eingetragen sein. Standard ist [config]/garmin_activities/." }
+        "file_path": { "name": "Dateipfad", "description": "Zieldatei oder -verzeichnis, in [config]/garmin_activities/ oder in allowlist_external_dirs. Relative Pfade gelten ab dem Konfigurationsverzeichnis. Ein Dateiname muss die Endung des gewählten Formats haben. Standard ist [config]/garmin_activities/." },
+        "overwrite": { "name": "Überschreiben", "description": "Ersetzt die Datei, falls sie bereits existiert. Standardmäßig aus." }
       }
     },
     "upload_activity": {
       "name": "Aktivität hochladen",
       "description": "Lädt eine Aktivitätsdatei (FIT, GPX, TCX) zu Garmin Connect hoch.",
       "fields": {
-        "file_path": { "name": "Dateipfad", "description": "Pfad zur Aktivitätsdatei auf dem Home-Assistant-System." }
+        "entity_id": { "name": "Garmin-Connect-Entität", "description": "Optionale Garmin-Connect-Entität, deren Konto den Eintrag erhalten soll." },
+        "file_path": { "name": "Dateipfad", "description": "FIT-, GPX- oder TCX-Datei in [config]/garmin_activities/ oder in allowlist_external_dirs, absolut oder relativ zum Konfigurationsverzeichnis." }
       }
     },
     "add_gear_to_activity": {
@@ -354,17 +444,58 @@
         "gear_uuid": { "name": "Ausrüstungs-UUID", "description": "Die UUID der hinzuzufügenden Ausrüstung." },
         "entity_id": { "name": "Ausrüstungs-Sensor", "description": "Alternative zur Ausrüstungs-UUID — wähle eine Ausrüstungs-Sensor-Entität." }
       }
+    },
+    "add_dog_to_activity": {
+      "name": "Hund zu Aktivität hinzufügen",
+      "description": "Fügt einer Aktivität einen oder mehrere Hunde hinzu. Bereits vorhandene Hunde bleiben erhalten.",
+      "fields": {
+        "entity_id": { "name": "Garmin-Connect-Entität", "description": "Optionale Garmin-Connect-Entität, deren Konto die Aktivität gehört." },
+        "activity_id": { "name": "Aktivitäts-ID", "description": "Die ID der Aktivität." },
+        "dog_id": { "name": "Hunde-ID", "description": "Die Garmin-ID des Hundes oder eine Liste von IDs. Garmin liefert keine Hundenamen; siehe den Hunde-Sensor." }
+      }
+    },
+    "remove_dog_from_activity": {
+      "name": "Hund aus Aktivität entfernen",
+      "description": "Entfernt einen oder mehrere Hunde aus einer Aktivität.",
+      "fields": {
+        "entity_id": { "name": "Garmin-Connect-Entität", "description": "Optionale Garmin-Connect-Entität, deren Konto die Aktivität gehört." },
+        "activity_id": { "name": "Aktivitäts-ID", "description": "Die ID der Aktivität." },
+        "dog_id": { "name": "Hunde-ID", "description": "Die Garmin-ID des Hundes oder eine Liste von IDs. Garmin liefert keine Hundenamen; siehe den Hunde-Sensor." }
+      }
+    },
+    "get_day_summary": {
+      "name": "Tageszusammenfassung abrufen",
+      "description": "Ruft die Tageszusammenfassung (Schritte, Stress, Body Battery, Ruhepuls, Intensitätsminuten) für ein beliebiges Datum von Garmin Connect ab und gibt sie zurück.",
+      "fields": {
+        "date": { "name": "Datum", "description": "Der abzurufende Tag." },
+        "entity_id": { "name": "Garmin Connect-Entität", "description": "Optionale Garmin Connect-Entität, deren Konto gelesen wird." }
+      }
     }
   },
   "exceptions": {
+    "auth_failed": { "message": "Anmeldung bei Garmin Connect fehlgeschlagen: {error}" },
+    "reauth_required": { "message": "Die Garmin-Connect-Zugangsdaten für {account} müssen erneut bestätigt werden" },
+    "update_failed": { "message": "Fehler beim Abrufen der Garmin-Connect-Daten ({data}): {error}" },
+    "update_timeout": { "message": "Abruf der Garmin-Connect-Daten ({data}) dauerte länger als {seconds} Sekunden" },
     "add_blood_pressure_failed": { "message": "Blutdruck konnte nicht hinzugefügt werden: {error}" },
     "add_hydration_failed": { "message": "Flüssigkeitszufuhr konnte nicht erfasst werden: {error}" },
     "add_nutrition_failed": { "message": "Ernährungseintrag konnte nicht erfasst werden: {error}" },
+    "create_workout_failed": { "message": "Training konnte nicht erstellt werden: {error}" },
+    "create_workout_schedule_failed": { "message": "Training {workout_id} wurde erstellt, konnte aber nicht eingeplant werden: {error}" },
+    "update_workout_failed": { "message": "Training konnte nicht aktualisiert werden: {error}" },
+    "delete_workout_failed": { "message": "Training konnte nicht gelöscht werden: {error}" },
+    "schedule_workout_failed": { "message": "Training konnte nicht eingeplant werden: {error}" },
+    "unschedule_workout_failed": { "message": "Training konnte nicht ausgeplant werden: {error}" },
     "add_body_composition_failed": { "message": "Körperzusammensetzung konnte nicht hinzugefügt werden: {error}" },
     "add_gear_to_activity_failed": { "message": "Ausrüstung konnte nicht zur Aktivität hinzugefügt werden: {error}" },
+    "add_dog_to_activity_failed": { "message": "Hund konnte nicht zur Aktivität hinzugefügt werden: {error}" },
+    "remove_dog_from_activity_failed": { "message": "Hund konnte nicht aus der Aktivität entfernt werden: {error}" },
     "create_activity_failed": { "message": "Aktivität konnte nicht erstellt werden: {error}" },
     "download_activity_failed": { "message": "Aktivität konnte nicht heruntergeladen werden: {error}" },
-    "path_not_allowed": { "message": "Pfad ist nicht zulässig: {file_path}. Füge das Verzeichnis zu allowlist_external_dirs hinzu." },
+    "download_activity_write_failed": { "message": "Aktivitätsdatei konnte nicht unter {file_path} gespeichert werden: {error}" },
+    "path_not_allowed": { "message": "Pfad ist nicht zulässig: {file_path}. Verwende [config]/garmin_activities/ oder füge das Verzeichnis zu allowlist_external_dirs hinzu." },
+    "file_exists": { "message": "Datei existiert bereits: {file_path}. Setze overwrite, um sie zu ersetzen." },
+    "file_extension_mismatch": { "message": "Dateiname {file_path} passt nicht zum gewählten Format; verwende die Endung {extension}." },
     "entity_not_found": { "message": "Entität nicht gefunden: {entity_id}" },
     "file_not_found": { "message": "Datei nicht gefunden: {file_path}" },
     "gear_uuid_not_found": { "message": "Entität {entity_id} hat kein Attribut gear_uuid." },
@@ -375,12 +506,17 @@
     "ambiguous_account": { "message": "Es sind mehrere Garmin-Connect-Konten eingerichtet. Gib eine entity_id an, um das gewünschte Konto auszuwählen." },
     "set_active_gear_failed": { "message": "Aktive Ausrüstung konnte nicht festgelegt werden: {error}" },
     "unsupported_file_format": { "message": "Nicht unterstützte Aktivitätsdatei {file_path}. Unterstützte Formate: {formats}" },
-    "upload_activity_failed": { "message": "Aktivität konnte nicht hochgeladen werden: {error}" }
+    "upload_activity_failed": { "message": "Aktivität konnte nicht hochgeladen werden: {error}" },
+    "get_day_summary_failed": { "message": "Tageszusammenfassung konnte nicht abgerufen werden: {error}" }
   },
   "issues": {
     "connect_plus_required": {
       "title": "Ernährungsdaten erfordern Garmin Connect+",
       "description": "Die Ernährungssensoren für {title} sind nicht verfügbar, weil dein Garmin-Konto kein aktives Connect+-Abonnement hat. Schliesse in der Garmin-Connect-App ein Connect+-Abonnement ab, um die Ernährungserfassung zu aktivieren, oder deaktiviere die Ernährungssensoren dieser Integration."
+    },
+    "lifetime_totals_hidden": {
+      "title": "Garmin verbirgt deine Gesamtdaten",
+      "description": "Garmin Connect verweigert die Gesamtdaten für {title}, daher sind die Sensoren für Schritte, Distanz, Kalorien und aktive Tage gesamt nicht verfügbar. Garmin liefert sie nur, wenn sie in deinem Profil angezeigt werden: Öffne in Garmin Connect im Web Kontoeinstellungen → Öffentliches Profil und aktiviere unter „Im Profil anzeigen“ die Gesamtdaten. Dein Profil kann für „Nur ich“ sichtbar bleiben, es wird also nichts öffentlich. Die Sensoren werden bei der nächsten Aktualisierung aktualisiert. Wenn du diese Sensoren nicht möchtest, deaktiviere sie stattdessen."
     }
   }
 }

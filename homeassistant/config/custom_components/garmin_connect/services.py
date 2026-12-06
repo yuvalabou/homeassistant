@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import json
+from datetime import date, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-import voluptuous as vol
-from aiohttp import ClientError
 from ha_garmin import GarminConnectError
 from homeassistant.core import (
     HomeAssistant,
@@ -17,12 +16,18 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+
+try:
+    import probatio as vol
+except ImportError:  # Home Assistant < 2026.10 ships voluptuous instead
+    import voluptuous as vol  # type: ignore[no-redef]
 
 if TYPE_CHECKING:
     from ha_garmin import GarminClient
@@ -37,37 +42,83 @@ SERVICE_CREATE_ACTIVITY = "create_activity"
 SERVICE_UPLOAD_ACTIVITY = "upload_activity"
 SERVICE_DOWNLOAD_ACTIVITY = "download_activity"
 SERVICE_ADD_GEAR_TO_ACTIVITY = "add_gear_to_activity"
+SERVICE_ADD_DOG_TO_ACTIVITY = "add_dog_to_activity"
+SERVICE_REMOVE_DOG_FROM_ACTIVITY = "remove_dog_from_activity"
 SERVICE_ADD_HYDRATION = "add_hydration"
 SERVICE_ADD_NUTRITION = "add_nutrition_log"
+SERVICE_CREATE_WORKOUT = "create_workout"
+SERVICE_UPDATE_WORKOUT = "update_workout"
+SERVICE_DELETE_WORKOUT = "delete_workout"
+SERVICE_SCHEDULE_WORKOUT = "schedule_workout"
+SERVICE_UNSCHEDULE_WORKOUT = "unschedule_workout"
+SERVICE_GET_DAY_SUMMARY = "get_day_summary"
 
 # Errors the library raises for bad input (unparsable timestamp, value out of
 # its own limits, unsupported file) on top of its API/network errors.
-_SERVICE_ERRORS = (GarminConnectError, ClientError, ValueError)
+_SERVICE_ERRORS = (GarminConnectError, ValueError)
 
 UPLOAD_ACTIVITY_FORMATS = {".fit", ".gpx", ".tcx"}
+ACTIVITY_DIR = "garmin_activities"
 
 
-def _upload_path_allowed(hass: HomeAssistant, path: Path) -> bool:
-    """Return whether a file may be uploaded from ``path``.
+def _path_allowed(hass: HomeAssistant, path: Path) -> bool:
+    """Return whether an activity file may be read from or written to ``path``.
 
-    Anything inside the config directory is fine; the rest must be in
-    allowlist_external_dirs (which does not include the config directory by
-    default). Symlinks are resolved first so a link in the config directory
-    cannot point outside it. Blocking: run in the executor.
+    Only <config>/garmin_activities/ and allowlist_external_dirs qualify. The
+    rest of the config directory holds configuration.yaml, secrets.yaml and
+    .storage, which must never be overwritten or sent to Garmin. Symlinks are
+    resolved first so a link cannot point elsewhere. Blocking: run in the
+    executor.
     """
     try:
         resolved = path.resolve()
-        config_dir = Path(hass.config.config_dir).resolve()
+        activity_dir = Path(hass.config.path(ACTIVITY_DIR)).resolve()
     except OSError, RuntimeError:
         return False
-    if resolved.is_relative_to(config_dir):
+    if resolved.is_relative_to(activity_dir):
         return True
     return hass.config.is_allowed_path(str(path))
 
 
 def _iso_timestamp(value: datetime | None) -> str | None:
-    """Serialize a validated timestamp for the library, which parses ISO 8601."""
-    return value.isoformat() if value is not None else None
+    """Serialize a validated timestamp for the library, which parses ISO 8601.
+
+    A naive timestamp is wall-clock time in HA's zone; without one the library
+    defaults to now in the Garmin calendar zone.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=dt_util.get_default_time_zone())
+    return value.isoformat()
+
+
+def _positive_id(value: Any) -> int:
+    """Validate a Garmin ID without int() silently changing it.
+
+    Accepts ints, whole floats (the UI number selector sends 42.0) and digit
+    strings; rejects bools, fractions like 1.9 and non-positive values.
+    """
+    if isinstance(value, bool):
+        raise vol.Invalid("ID must be a positive integer")
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise vol.Invalid("ID must be a positive integer")
+        value = int(value)
+    elif isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        value = int(value.strip())
+    if not isinstance(value, int) or value < 1:
+        raise vol.Invalid("ID must be a positive integer")
+    return value
+
+
+def _positive_id_list(value: Any) -> list[int]:
+    """Validate one Garmin ID or a non-empty list of them and return a list."""
+    if not isinstance(value, list):
+        return [_positive_id(value)]
+    if not value:
+        raise vol.Invalid("At least one ID is required")
+    return [_positive_id(item) for item in value]
 
 
 # Service schemas. Ranges mirror the selectors in services.yaml so YAML and
@@ -107,9 +158,9 @@ ADD_BODY_COMPOSITION_SCHEMA = vol.Schema(
 ADD_BLOOD_PRESSURE_SCHEMA = vol.Schema(
     {
         vol.Optional("entity_id"): cv.entity_id,
-        vol.Required("systolic"): vol.All(vol.Coerce(int), vol.Range(min=60, max=250)),
+        vol.Required("systolic"): vol.All(vol.Coerce(int), vol.Range(min=70, max=260)),
         vol.Required("diastolic"): vol.All(vol.Coerce(int), vol.Range(min=40, max=150)),
-        vol.Optional("pulse"): vol.All(vol.Coerce(int), vol.Range(min=30, max=220)),
+        vol.Optional("pulse"): vol.All(vol.Coerce(int), vol.Range(min=20, max=250)),
         vol.Optional("timestamp"): cv.datetime,
         vol.Optional("notes"): cv.string,
     }
@@ -151,17 +202,34 @@ DOWNLOAD_ACTIVITY_FORMATS = ["fit", "original", "tcx", "gpx", "kml", "csv"]
 DOWNLOAD_ACTIVITY_SCHEMA = vol.Schema(
     {
         vol.Optional("entity_id"): cv.entity_id,
-        vol.Required("activity_id"): vol.Coerce(int),
+        vol.Required("activity_id"): _positive_id,
         vol.Optional("file_format", default="fit"): vol.In(DOWNLOAD_ACTIVITY_FORMATS),
         vol.Optional("file_path"): cv.string,
+        vol.Optional("overwrite", default=False): cv.boolean,
     }
 )
 
 ADD_GEAR_TO_ACTIVITY_SCHEMA = vol.Schema(
     {
-        vol.Required("activity_id"): vol.Coerce(int),
+        vol.Required("activity_id"): _positive_id,
         vol.Optional("gear_uuid"): cv.string,
         vol.Optional("entity_id"): cv.entity_id,
+    }
+)
+
+ADD_DOG_TO_ACTIVITY_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("activity_id"): _positive_id,
+        vol.Required("dog_id"): _positive_id_list,
+    }
+)
+
+REMOVE_DOG_FROM_ACTIVITY_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("activity_id"): _positive_id,
+        vol.Required("dog_id"): _positive_id_list,
     }
 )
 
@@ -187,21 +255,101 @@ ADD_NUTRITION_SCHEMA = vol.Schema(
 )
 
 
+def _workout_json(value: Any) -> dict[str, Any]:
+    """Accept a workout as an object, or as a JSON string (e.g. from a template)."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError as err:
+            raise vol.Invalid(f"invalid workout JSON: {err}") from err
+    if not isinstance(value, dict):
+        raise vol.Invalid("workout must be a JSON object")
+    return value
+
+
+CREATE_WORKOUT_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("workout"): _workout_json,
+        vol.Optional("date"): cv.date,
+    }
+)
+
+UPDATE_WORKOUT_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("workout_id"): _positive_id,
+        vol.Required("workout"): _workout_json,
+    }
+)
+
+DELETE_WORKOUT_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("workout_id"): _positive_id,
+    }
+)
+
+SCHEDULE_WORKOUT_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("workout_id"): _positive_id,
+        vol.Required("date"): cv.date,
+    }
+)
+
+UNSCHEDULE_WORKOUT_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("schedule_id"): _positive_id,
+    }
+)
+
+
+GET_DAY_SUMMARY_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("date"): cv.date,
+    }
+)
+
+
+def _returned_id(result: Any, key: str) -> int:
+    """Return the positive integer ID Garmin sent back under ``key``.
+
+    schedule_workout answers {"workoutScheduleId": ..., "workout": {...}}; that
+    ID is also the calendar item "id" and what unschedule_workout takes.
+    """
+    value = result.get(key) if isinstance(result, dict) else None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise GarminConnectError(f"Garmin response has no {key}")
+    return value
+
+
 def _get_client(
     hass: HomeAssistant,
     *,
     entity_id: str | None = None,
 ) -> GarminClient:
     """Get the Garmin client for a targeted or fallback config entry."""
+    return _get_coordinators(hass, entity_id=entity_id).core.client
+
+
+def _get_coordinators(
+    hass: HomeAssistant,
+    *,
+    entity_id: str | None = None,
+) -> GarminConnectCoordinators:
+    """Get the coordinators of a targeted or fallback config entry."""
     entries = hass.config_entries.async_entries(DOMAIN)
     if not entries:
-        raise HomeAssistantError(
+        raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="no_integration_configured",
         )
 
     if len(entries) > 1 and not entity_id:
-        raise HomeAssistantError(
+        raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="ambiguous_account",
         )
@@ -211,7 +359,7 @@ def _get_client(
     if entity_id:
         registry_entry = er.async_get(hass).async_get(entity_id)
         if registry_entry is None:
-            raise HomeAssistantError(
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="entity_not_found",
                 translation_placeholders={"entity_id": entity_id},
@@ -226,7 +374,7 @@ def _get_client(
             None,
         )
         if matched is None:
-            raise HomeAssistantError(
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="entity_not_found",
                 translation_placeholders={"entity_id": entity_id},
@@ -234,13 +382,13 @@ def _get_client(
         entry = matched
 
     if getattr(entry, "runtime_data", None) is None:
-        raise HomeAssistantError(
+        raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="integration_not_loaded",
         )
 
     coordinators: GarminConnectCoordinators = entry.runtime_data
-    return coordinators.core.client
+    return coordinators
 
 
 @callback
@@ -256,20 +404,20 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
         if not gear_uuid:
             if not entity_id:
-                raise HomeAssistantError(
+                raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="no_gear_specified",
                 )
             state = hass.states.get(entity_id)
             if not state:
-                raise HomeAssistantError(
+                raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="entity_not_found",
                     translation_placeholders={"entity_id": entity_id},
                 )
             gear_uuid = state.attributes.get("gear_uuid")
             if not gear_uuid:
-                raise HomeAssistantError(
+                raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="gear_uuid_not_found",
                     translation_placeholders={"entity_id": entity_id},
@@ -368,16 +516,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
         path = Path(file_path)
         if not path.is_absolute():
             path = Path(hass.config.path(file_path))
-        # Anything outside the config dir must be in allowlist_external_dirs,
-        # or any readable file could be sent to Garmin.
-        if not await hass.async_add_executor_job(_upload_path_allowed, hass, path):
-            raise HomeAssistantError(
+        # Only garmin_activities/ and allowlist_external_dirs, or any readable
+        # activity file in the config dir could be sent to Garmin.
+        if not await hass.async_add_executor_job(_path_allowed, hass, path):
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="path_not_allowed",
                 translation_placeholders={"file_path": str(path)},
             )
         if path.suffix.lower() not in UPLOAD_ACTIVITY_FORMATS:
-            raise HomeAssistantError(
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="unsupported_file_format",
                 translation_placeholders={
@@ -386,7 +534,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 },
             )
         if not await hass.async_add_executor_job(path.is_file):
-            raise HomeAssistantError(
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="file_not_found",
                 translation_placeholders={"file_path": str(path)},
@@ -415,16 +563,34 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 path = Path(hass.config.path(file_path))
             if path.suffix == "":
                 path = path / default_name
-            # User-supplied paths must be in allowlist_external_dirs;
-            # the default location below is integration-controlled.
-            if not await hass.async_add_executor_job(hass.config.is_allowed_path, str(path)):
-                raise HomeAssistantError(
+            elif path.suffix.lower() != f".{extension}":
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="file_extension_mismatch",
+                    translation_placeholders={
+                        "file_path": str(path),
+                        "extension": f".{extension}",
+                    },
+                )
+            # User-supplied paths must be in garmin_activities/ or in
+            # allowlist_external_dirs, as for uploads; the default location
+            # below is integration-controlled.
+            if not await hass.async_add_executor_job(_path_allowed, hass, path):
+                raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="path_not_allowed",
                     translation_placeholders={"file_path": str(path)},
                 )
         else:
-            path = Path(hass.config.path("garmin_activities")) / default_name
+            path = Path(hass.config.path(ACTIVITY_DIR)) / default_name
+
+        overwrite = call.data["overwrite"]
+        if not overwrite and await hass.async_add_executor_job(path.exists):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="file_exists",
+                translation_placeholders={"file_path": str(path)},
+            )
 
         try:
             content = await client.download_activity(activity_id, file_format)
@@ -435,11 +601,30 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 translation_placeholders={"error": str(err)},
             ) from err
 
-        def _write() -> None:
+        def _write() -> bool:
+            """Write the file; return False if it appeared since the check above."""
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content)
+            try:
+                with path.open("wb" if overwrite else "xb") as file:
+                    file.write(content)
+            except FileExistsError:
+                return False
+            return True
 
-        await hass.async_add_executor_job(_write)
+        try:
+            written = await hass.async_add_executor_job(_write)
+        except OSError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="download_activity_write_failed",
+                translation_placeholders={"file_path": str(path), "error": str(err)},
+            ) from err
+        if not written:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="file_exists",
+                translation_placeholders={"file_path": str(path)},
+            )
 
         if call.return_response:
             return {
@@ -458,20 +643,20 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
         if not gear_uuid:
             if not entity_id:
-                raise HomeAssistantError(
+                raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="no_gear_specified",
                 )
             state = hass.states.get(entity_id)
             if not state:
-                raise HomeAssistantError(
+                raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="entity_not_found",
                     translation_placeholders={"entity_id": entity_id},
                 )
             gear_uuid = state.attributes.get("gear_uuid")
             if not gear_uuid:
-                raise HomeAssistantError(
+                raise ServiceValidationError(
                     translation_domain=DOMAIN,
                     translation_key="gear_uuid_not_found",
                     translation_placeholders={"entity_id": entity_id},
@@ -487,6 +672,36 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="add_gear_to_activity_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+
+    async def handle_add_dog_to_activity(call: ServiceCall) -> None:
+        """Handle add_dog_to_activity service call."""
+        client = _get_client(hass, entity_id=call.data.get("entity_id"))
+        try:
+            await client.add_dogs_to_activity(
+                activity_id=call.data["activity_id"],
+                dog_ids=call.data["dog_id"],
+            )
+        except _SERVICE_ERRORS as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="add_dog_to_activity_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+
+    async def handle_remove_dog_from_activity(call: ServiceCall) -> None:
+        """Handle remove_dog_from_activity service call."""
+        client = _get_client(hass, entity_id=call.data.get("entity_id"))
+        try:
+            await client.remove_dogs_from_activity(
+                activity_id=call.data["activity_id"],
+                dog_ids=call.data["dog_id"],
+            )
+        except _SERVICE_ERRORS as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="remove_dog_from_activity_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
 
@@ -524,6 +739,130 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 translation_placeholders={"error": str(err)},
             ) from err
 
+    async def _workout_call(call: ServiceCall, error_key: str, method: str, **kwargs: Any) -> Any:
+        """Run a workout write and refresh activity data so the calendar updates."""
+        coordinators = _get_coordinators(hass, entity_id=call.data.get("entity_id"))
+        try:
+            result = await getattr(coordinators.core.client, method)(**kwargs)
+        except _SERVICE_ERRORS as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key=error_key,
+                translation_placeholders={"error": str(err)},
+            ) from err
+        await coordinators.activity.async_request_refresh()
+        return result
+
+    async def handle_create_workout(call: ServiceCall) -> ServiceResponse:
+        """Handle create_workout; optionally schedule it in the same call."""
+        coordinators = _get_coordinators(hass, entity_id=call.data.get("entity_id"))
+        client = coordinators.core.client
+        schedule_date: date | None = call.data.get("date")
+        try:
+            workout_id = _returned_id(
+                await client.create_workout(call.data["workout"]), "workoutId"
+            )
+        except _SERVICE_ERRORS as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="create_workout_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+
+        schedule_id = None
+        try:
+            if schedule_date is not None:
+                try:
+                    schedule_id = _returned_id(
+                        await client.schedule_workout(workout_id, schedule_date),
+                        "workoutScheduleId",
+                    )
+                except _SERVICE_ERRORS as err:
+                    # The workout exists now; name it so a retry can schedule it
+                    # instead of creating a duplicate.
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="create_workout_schedule_failed",
+                        translation_placeholders={
+                            "workout_id": str(workout_id),
+                            "error": str(err),
+                        },
+                    ) from err
+        finally:
+            await coordinators.activity.async_request_refresh()
+
+        if not call.return_response:
+            return None
+        response: dict[str, Any] = {"workout_id": workout_id}
+        if schedule_date is not None:
+            response |= {"schedule_id": schedule_id, "date": schedule_date.isoformat()}
+        return response
+
+    async def handle_update_workout(call: ServiceCall) -> None:
+        """Handle update_workout service call."""
+        await _workout_call(
+            call,
+            "update_workout_failed",
+            "update_workout",
+            workout_id=call.data["workout_id"],
+            workout=call.data["workout"],
+        )
+
+    async def handle_delete_workout(call: ServiceCall) -> None:
+        """Handle delete_workout service call."""
+        await _workout_call(
+            call, "delete_workout_failed", "delete_workout", workout_id=call.data["workout_id"]
+        )
+
+    async def handle_schedule_workout(call: ServiceCall) -> ServiceResponse:
+        """Handle schedule_workout service call."""
+        schedule_date: date = call.data["date"]
+        result = await _workout_call(
+            call,
+            "schedule_workout_failed",
+            "schedule_workout",
+            workout_id=call.data["workout_id"],
+            schedule_date=schedule_date,
+        )
+        try:
+            schedule_id = _returned_id(result, "workoutScheduleId")
+        except GarminConnectError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="schedule_workout_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        if not call.return_response:
+            return None
+        return {
+            "schedule_id": schedule_id,
+            "workout_id": call.data["workout_id"],
+            "date": schedule_date.isoformat(),
+        }
+
+    async def handle_unschedule_workout(call: ServiceCall) -> None:
+        """Handle unschedule_workout service call."""
+        await _workout_call(
+            call,
+            "unschedule_workout_failed",
+            "unschedule_workout",
+            scheduled_workout_id=call.data["schedule_id"],
+        )
+
+    async def handle_get_day_summary(call: ServiceCall) -> ServiceResponse:
+        """Return the daily summary for any date (backfills a day the watch synced late)."""
+        coordinators = _get_coordinators(hass, entity_id=call.data.get("entity_id"))
+        day: date = call.data["date"]
+        try:
+            result = await coordinators.core.async_get_day(day)
+        except _SERVICE_ERRORS as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="get_day_summary_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        return {"date": day.isoformat(), **result}
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_SET_ACTIVE_GEAR,
@@ -548,13 +887,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
         handle_create_activity,
         schema=CREATE_ACTIVITY_SCHEMA,
     )
-    hass.services.async_register(
+    # These read and write files on the host, so admins only. Automations and
+    # scripts run without a user and are still allowed.
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_UPLOAD_ACTIVITY,
         handle_upload_activity,
         schema=UPLOAD_ACTIVITY_SCHEMA,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_DOWNLOAD_ACTIVITY,
         handle_download_activity,
@@ -569,6 +912,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        SERVICE_ADD_DOG_TO_ACTIVITY,
+        handle_add_dog_to_activity,
+        schema=ADD_DOG_TO_ACTIVITY_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_REMOVE_DOG_FROM_ACTIVITY,
+        handle_remove_dog_from_activity,
+        schema=REMOVE_DOG_FROM_ACTIVITY_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
         SERVICE_ADD_HYDRATION,
         handle_add_hydration,
         schema=ADD_HYDRATION_SCHEMA,
@@ -578,4 +933,43 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_ADD_NUTRITION,
         handle_add_nutrition,
         schema=ADD_NUTRITION_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_CREATE_WORKOUT,
+        handle_create_workout,
+        schema=CREATE_WORKOUT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPDATE_WORKOUT,
+        handle_update_workout,
+        schema=UPDATE_WORKOUT_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_DELETE_WORKOUT,
+        handle_delete_workout,
+        schema=DELETE_WORKOUT_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SCHEDULE_WORKOUT,
+        handle_schedule_workout,
+        schema=SCHEDULE_WORKOUT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UNSCHEDULE_WORKOUT,
+        handle_unschedule_workout,
+        schema=UNSCHEDULE_WORKOUT_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_DAY_SUMMARY,
+        handle_get_day_summary,
+        schema=GET_DAY_SUMMARY_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )

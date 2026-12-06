@@ -6,13 +6,19 @@ import copy
 import logging
 import aiohttp
 from datetime import datetime
+from typing import TYPE_CHECKING
 
-import voluptuous as vol
+if TYPE_CHECKING:
+    # Home Assistant swaps voluptuous for its drop-in replacement probatio at runtime
+    # (install_as_voluptuous), and its schema type hints are written against probatio
+    import probatio as vol
+else:
+    import voluptuous as vol
 from home_connect_async import Appliance, HomeConnect, Events, ConditionalLogger
 from homeassistant.components.application_credentials import ClientCredential, async_import_client_credential
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, Platform
-from homeassistant.core import Event, HomeAssistant, HomeAssistantError
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import aiohttp_client, config_entry_oauth2_flow
 from homeassistant.helpers import config_validation as cv
@@ -67,9 +73,18 @@ OPTIONS_SCHEMA = vol.Schema(
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SELECT, Platform.NUMBER, Platform.BUTTON, Platform.SWITCH, Platform.TIME]
 
+def _get_device_by_identifier(registry, identifier, config_entry_id):
+    """Look up a device within its entry, using the legacy API on older Core."""
+    lookup = getattr(registry, "async_get_device_by_identifier", None)
+    if lookup is not None:
+        return lookup(identifier, config_entry_id)
+    return registry.async_get_device({identifier})
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the Home Connect New component."""
+
+    # The services are registered once and shared by all the config entries
+    register_services(hass)
 
     if DOMAIN not in config:
         # There is no configuration for this integration in the configuration.yaml file
@@ -163,9 +178,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     ConditionalLogger.mode(logmode)
     disabled_appliances = [haid for haid in conf[CONF_APPLIANCE_SETTINGS] if "disabled" in conf[CONF_APPLIANCE_SETTINGS][haid] and conf[CONF_APPLIANCE_SETTINGS][haid]["disabled"] ] if conf[CONF_APPLIANCE_SETTINGS] else []
     homeconnect = await HomeConnect.async_create(auth, delayed_load=True, lang=lang, disabled_appliances=disabled_appliances, sse_timeout=conf[CONF_SSE_TIMEOUT])
-    services = register_services(hass, homeconnect)
-
-    conf.update({ "homeconnect": homeconnect, "services": services, "auth": auth })
+    conf.update({ "homeconnect": homeconnect, "auth": auth })
 
     #region internal event handlers
     # async def async_delayed_update_cache(delay:float = 0):
@@ -199,8 +212,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     async def on_device_removed(appliance:Appliance):
         devreg = dr.async_get(hass)
-        device = devreg.async_get_device({(DOMAIN, appliance.normalized_haId)})
-        devreg.async_remove_device(device.id)
+        device = _get_device_by_identifier(devreg, (DOMAIN, appliance.normalized_haId), config_entry.entry_id)
+        if device is not None:
+            devreg.async_remove_device(device.id)
 
         # We need to wait for the appliance to be removed from the HomeConnect data
         # this is not 100% fail-safe but good enough for a cache
@@ -217,7 +231,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     #hass.config_entries.async_setup_platforms(entry, PLATFORMS)
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
-    register_events_publisher(hass, homeconnect)
+    register_events_publisher(hass, homeconnect, config_entry.entry_id)
 
     # Continue loading the HomeConnect data model and set the callback to be notified when done
     homeconnect.start_load_data_task(on_complete=on_data_loaded, on_error= on_data_load_error)
@@ -275,7 +289,7 @@ async def async_load_from_cache(hass:HomeAssistant, auth:api.AsyncConfigEntryAut
         _LOGGER.debug("Exception while loading HomeConnect from cache, clearing cache and continuing", exc_info=ex)
         return None
 
-async def async_save_to_cache(hass:HomeAssistant, homeconnect:HomeConnect, cache:storage.Store=None) -> None:
+async def async_save_to_cache(hass:HomeAssistant, homeconnect:HomeConnect, cache:storage.Store|None=None) -> None:
     """ Helper function to save the Home Connect data to Home Assistant storage """
     try:
         if not cache:
@@ -295,9 +309,9 @@ async def async_save_to_cache(hass:HomeAssistant, homeconnect:HomeConnect, cache
         _LOGGER.debug("Exception when saving HomeConnect to cache", exc_info=ex)
 
 
-def register_services(hass:HomeAssistant, homeconnect:HomeConnect) -> Services:
+def register_services(hass:HomeAssistant) -> Services:
     """ Register the services offered by this integration """
-    services = Services(hass, homeconnect)
+    services = Services(hass)
 
     select_program_schema = vol.Schema(
         {
@@ -386,7 +400,7 @@ def register_services(hass:HomeAssistant, homeconnect:HomeConnect) -> Services:
     return services
 
 
-def register_events_publisher(hass:HomeAssistant, homeconnect:HomeConnect):
+def register_events_publisher(hass:HomeAssistant, homeconnect:HomeConnect, config_entry_id:str):
     """ Register for publishing events that are offered by this integration """
     device_reg: dr.DeviceRegistry = dr.async_get(hass)
     last_event: dict[str, str | None] = { 'key': None, 'value': None}    # Used to filter out duplicate events
@@ -396,10 +410,10 @@ def register_events_publisher(hass:HomeAssistant, homeconnect:HomeConnect):
             last_event['key'] = key
             last_event['value'] = value
             haid = appliance.normalized_haId
-            device = device_reg.async_get_device({(DOMAIN, haid)})
+            device = _get_device_by_identifier(device_reg, (DOMAIN, haid), config_entry_id)
             if not device:
                 haid = EntityBase.get_safe_haID(hass, appliance)
-                device = device_reg.async_get_device({(DOMAIN, haid)})
+                device = _get_device_by_identifier(device_reg, (DOMAIN, haid), config_entry_id)
             if not device:
                 _LOGGER.warning("No device found for appliance %s, cannot publish event %s = %s", appliance.normalized_haId, key, str(value))
                 return
